@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>بازی دوز</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: Tahoma, Arial, sans-serif;
+    background: var(--tg-theme-bg-color, #111827);
+    color: var(--tg-theme-text-color, #f9fafb);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 12px;
+    min-height: 100vh;
+  }
+  h1 { font-size: 20px; margin-bottom: 4px; }
+  .status { margin-bottom: 16px; font-size: 14px; opacity: 0.85; min-height: 20px; }
+  .board {
+    display: grid;
+    grid-template-columns: repeat(3, 90px);
+    grid-template-rows: repeat(3, 90px);
+    gap: 8px;
+    background: rgba(255,255,255,0.08);
+    padding: 8px;
+    border-radius: 16px;
+  }
+  .cell {
+    background: rgba(255,255,255,0.08);
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 42px;
+    font-weight: bold;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.15s;
+  }
+  .cell:active { background: rgba(255,255,255,0.2); }
+  .cell.x { color: #f472b6; }
+  .cell.o { color: #60a5fa; }
+  .cell.win { background: rgba(34,197,94,0.35); }
+  .btn {
+    margin-top: 20px;
+    padding: 10px 24px;
+    border-radius: 10px;
+    border: none;
+    background: #2563eb;
+    color: white;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  .badge {
+    margin-top: 8px;
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(239,68,68,0.2);
+    color: #f87171;
+  }
+</style>
+</head>
+<body>
+  <h1>🔴 بازی دوز (X / O)</h1>
+  <div class="badge">سطح سخت — کامپیوتر شکست نمی‌خورد</div>
+  <div class="status" id="status">نوبت شماست (X)</div>
+  <div class="board" id="board"></div>
+  <button class="btn" id="restart">🔄 بازی جدید</button>
+
+<script>
+  const tg = window.Telegram ? window.Telegram.WebApp : null;
+  if (tg) { tg.ready(); tg.expand(); }
+
+  const boardEl = document.getElementById('board');
+  const statusEl = document.getElementById('status');
+  const restartBtn = document.getElementById('restart');
+
+  const HUMAN = 'X';
+  const AI = 'O';
+  let board, gameOver;
+
+  const WIN_LINES = [
+    [0,1,2],[3,4,5],[6,7,8],
+    [0,3,6],[1,4,7],[2,5,8],
+    [0,4,8],[2,4,6]
+  ];
+
+  function checkWinner(b) {
+    for (const line of WIN_LINES) {
+      const [a,c,d] = line;
+      if (b[a] && b[a] === b[c] && b[a] === b[d]) return { winner: b[a], line };
+    }
+    if (b.every(v => v)) return { winner: 'draw', line: null };
+    return null;
+  }
+
+  // Perfect-play minimax => unbeatable AI ("hard" level)
+  function minimax(b, player) {
+    const result = checkWinner(b);
+    if (result) {
+      if (result.winner === AI) return { score: 10 };
+      if (result.winner === HUMAN) return { score: -10 };
+      return { score: 0 };
+    }
+    const moves = [];
+    for (let i = 0; i < 9; i++) {
+      if (!b[i]) {
+        const copy = b.slice();
+        copy[i] = player;
+        const { score } = minimax(copy, player === AI ? HUMAN : AI);
+        moves.push({ index: i, score: player === AI ? score : score });
+      }
+    }
+    if (player === AI) {
+      let best = moves[0];
+      for (const m of moves) if (m.score > best.score) best = m;
+      return best;
+    } else {
+      let best = moves[0];
+      for (const m of moves) if (m.score < best.score) best = m;
+      return best;
+    }
+  }
+
+  function render() {
+    boardEl.innerHTML = '';
+    const result = checkWinner(board);
+    board.forEach((val, i) => {
+      const cell = document.createElement('div');
+      cell.className = 'cell' + (val === 'X' ? ' x' : val === 'O' ? ' o' : '');
+      if (result && result.line && result.line.includes(i)) cell.classList.add('win');
+      cell.textContent = val || '';
+      cell.addEventListener('click', () => onCellClick(i));
+      boardEl.appendChild(cell);
+    });
+  }
+
+  function onCellClick(i) {
+    if (gameOver || board[i]) return;
+    board[i] = HUMAN;
+    render();
+    const res = checkWinner(board);
+    if (res) return finish(res);
+
+    statusEl.textContent = 'کامپیوتر در حال فکر کردن...';
+    setTimeout(() => {
+      const move = minimax(board, AI);
+      if (move && move.index !== undefined) board[move.index] = AI;
+      render();
+      const res2 = checkWinner(board);
+      if (res2) return finish(res2);
+      statusEl.textContent = 'نوبت شماست (X)';
+    }, 250);
+  }
+
+  function finish(result) {
+    gameOver = true;
+    if (result.winner === 'draw') {
+      statusEl.textContent = '🤝 مساوی شد!';
+      if (tg) tg.HapticFeedback.notificationOccurred('warning');
+    } else if (result.winner === HUMAN) {
+      statusEl.textContent = '🎉 شما بردید!';
+      if (tg) tg.HapticFeedback.notificationOccurred('success');
+    } else {
+      statusEl.textContent = '💻 کامپیوتر برد!';
+      if (tg) tg.HapticFeedback.notificationOccurred('error');
+    }
+  }
+
+  function newGame() {
+    board = Array(9).fill(null);
+    gameOver = false;
+    statusEl.textContent = 'نوبت شماست (X)';
+    render();
+  }
+
+  restartBtn.addEventListener('click', newGame);
+  newGame();
+</script>
+</body>
+</html>
